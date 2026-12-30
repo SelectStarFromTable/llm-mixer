@@ -1,0 +1,983 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>LLM Mixer — Interactive Analog Mixing Board Console</title>
+  <meta name="description" content="Explore how Large Language Models work using an interactive analog mixing board console: 2-knob backpropagation, softmax temperature/top-k/top-p sampling, KV caching, and transformer architecture mental models." />
+  <meta property="og:title" content="LLM Mixer — Interactive Analog Mixing Board Console" />
+  <meta property="og:description" content="Hands-on interactive labs for backpropagation, softmax sampling, embeddings, and KV caching — 100% client-side." />
+  <meta property="og:type" content="website" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23f59e0b' stroke-width='2' stroke-linecap='round'%3E%3Crect width='24' height='24' rx='5' fill='%230b0e14' stroke='none'/%3E%3Cline x1='6' y1='4' x2='6' y2='20'/%3E%3Ccircle cx='6' cy='9' r='2' fill='%23f59e0b'/%3E%3Cline x1='12' y1='4' x2='12' y2='20'/%3E%3Ccircle cx='12' cy='15' r='2' fill='%2310b981'/%3E%3Cline x1='18' y1='4' x2='18' y2='20'/%3E%3Ccircle cx='18' cy='7' r='2' fill='%2306b6d4'/%3E%3C/svg%3E" />
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Fonts: Inter & JetBrains Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          },
+          colors: {
+            console: {
+              bg: '#0b0e14',
+              panel: '#121721',
+              surface: '#1a2130',
+              border: '#283244',
+              amber: '#f59e0b',
+              emerald: '#10b981',
+              cyan: '#06b6d4',
+              rose: '#f43f5e',
+            }
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    body {
+      background-color: #0b0e14;
+      color: #e2e8f0;
+      font-family: 'Inter', sans-serif;
+    }
+
+    /* Tactile Studio Range Sliders */
+    input[type="range"].studio-slider {
+      -webkit-appearance: none;
+      appearance: none;
+      height: 6px;
+      background: #1a2130;
+      border-radius: 9999px;
+      border: 1px solid #283244;
+      outline: none;
+    }
+    input[type="range"].studio-slider:focus-visible {
+      outline: 2px solid var(--thumb-color, #f59e0b);
+      outline-offset: 4px;
+    }
+    input[type="range"].studio-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      background: #e2e8f0;
+      border: 3px solid var(--thumb-color, #f59e0b);
+      box-shadow: 0 0 10px var(--thumb-glow, rgba(245, 158, 11, 0.45));
+      cursor: pointer;
+      transition: transform 0.1s ease;
+    }
+    input[type="range"].studio-slider::-webkit-slider-thumb:hover {
+      transform: scale(1.12);
+    }
+    input[type="range"].studio-slider::-moz-range-thumb {
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      background: #e2e8f0;
+      border: 3px solid var(--thumb-color, #f59e0b);
+      box-shadow: 0 0 10px var(--thumb-glow, rgba(245, 158, 11, 0.45));
+      cursor: pointer;
+    }
+
+    /* LED Glows */
+    .led-amber { box-shadow: 0 0 8px #f59e0b, inset 0 0 2px #fef3c7; }
+    .led-emerald { box-shadow: 0 0 8px #10b981, inset 0 0 2px #d1fae5; }
+    .led-cyan { box-shadow: 0 0 8px #06b6d4, inset 0 0 2px #cffafe; }
+    .led-rose { box-shadow: 0 0 8px #f43f5e, inset 0 0 2px #ffe4e6; }
+
+    /* Custom Scrollbar */
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: #0b0e14; }
+    ::-webkit-scrollbar-thumb { background: #283244; border-radius: 3px; }
+    ::-webkit-scrollbar-thumb:hover { background: #3b4963; }
+
+    /* Pulse Animations */
+    @keyframes flashGreen {
+      0% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.65); border-color: #10b981; }
+      100% { box-shadow: 0 0 0 12px rgba(16, 185, 129, 0); border-color: #283244; }
+    }
+    .step-flash {
+      animation: flashGreen 0.6s ease-out;
+    }
+
+    @keyframes popToken {
+      0% { transform: scale(0.92); opacity: 0.6; }
+      60% { transform: scale(1.06); opacity: 1; }
+      100% { transform: scale(1); opacity: 1; }
+    }
+    .token-pop {
+      animation: popToken 0.25s ease-out;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col selection:bg-amber-500/30 selection:text-amber-200">
+
+  <!-- Sticky Top Navigation Console Bar -->
+  <header class="sticky top-0 z-20 bg-console-panel/95 backdrop-blur border-b border-console-border">
+    <div class="max-w-5xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <div class="w-9 h-9 rounded-lg bg-console-surface border border-console-border flex items-center justify-center shadow-inner" aria-hidden="true">
+          <svg class="w-5 h-5 text-amber-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <line x1="6" y1="4" x2="6" y2="20"></line>
+            <circle cx="6" cy="9" r="2" fill="#f59e0b"></circle>
+            <line x1="12" y1="4" x2="12" y2="20"></line>
+            <circle cx="12" cy="15" r="2" fill="#10b981"></circle>
+            <line x1="18" y1="4" x2="18" y2="20"></line>
+            <circle cx="18" cy="7" r="2" fill="#06b6d4"></circle>
+          </svg>
+        </div>
+        <div>
+          <div class="flex items-center gap-2">
+            <h1 class="text-sm sm:text-base font-bold tracking-tight text-slate-100">LLM Mixer</h1>
+            <span class="hidden sm:inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-console-surface border border-console-border text-[10px] font-mono text-emerald-400 uppercase tracking-wider">
+              <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 led-emerald"></span>
+              Analog Mixing Board
+            </span>
+          </div>
+          <p class="text-[11px] text-slate-400 font-mono">Interactive Transformer &amp; Backprop Console</p>
+        </div>
+      </div>
+
+      <!-- Lab Tabs Bar -->
+      <nav role="tablist" aria-label="Interactive Workbench Labs" class="flex items-center gap-1.5 overflow-x-auto">
+        <button id="tab-lab1" role="tab" aria-selected="true" aria-controls="content-lab1" onclick="switchLab('lab1')" class="shrink-0 flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all bg-console-surface text-amber-400 border border-amber-500/40">
+          <span class="w-1.5 h-1.5 rounded-full bg-amber-400 led-amber" aria-hidden="true"></span>
+          Lab 1: 2-Knob Backprop
+        </button>
+        <button id="tab-lab2" role="tab" aria-selected="false" aria-controls="content-lab2" onclick="switchLab('lab2')" class="shrink-0 flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all text-slate-400 hover:text-slate-200 border border-transparent hover:bg-console-surface/60">
+          <span class="w-1.5 h-1.5 rounded-full bg-cyan-400" aria-hidden="true"></span>
+          Lab 2: Softmax &amp; Sampling
+        </button>
+        <button id="tab-lab3" role="tab" aria-selected="false" aria-controls="content-lab3" onclick="switchLab('lab3')" class="shrink-0 flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all text-slate-400 hover:text-slate-200 border border-transparent hover:bg-console-surface/60">
+          <span class="w-1.5 h-1.5 rounded-full bg-emerald-400" aria-hidden="true"></span>
+          Lab 3: Architecture Reference
+        </button>
+      </nav>
+    </div>
+  </header>
+
+  <!-- Main Workspace Container -->
+  <main class="flex-1 w-full max-w-5xl mx-auto px-4 sm:px-6 py-6">
+
+    <!-- LAB 1: 2-Knob Backpropagation Mixing Board Simulator -->
+    <section id="content-lab1" role="tabpanel" aria-labelledby="tab-lab1" class="space-y-5">
+      <div class="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h2 class="text-lg font-bold text-slate-100 flex items-center gap-2">
+            2-Knob Backpropagation Mixing Board
+            <span class="text-[11px] font-mono font-normal px-2 py-0.5 rounded bg-amber-500/10 text-amber-400 border border-amber-500/30">Training Loop</span>
+          </h2>
+          <p class="text-xs text-slate-400 mt-1">
+            Adjust knobs to simulate the Forward Pass (<code class="font-mono text-slate-300">y = (x · w₁) · w₂</code>) and step Gradient Descent using exact chain-rule gradients.
+          </p>
+        </div>
+        <button onclick="resetLab1()" class="px-3 py-1.5 rounded-lg bg-console-surface hover:bg-console-border border border-console-border text-slate-300 text-xs font-mono transition-colors">
+          Reset Defaults
+        </button>
+      </div>
+
+      <!-- Divergence / Out-of-Bounds Warning Banner -->
+      <div id="lab1-warning" class="hidden rounded-xl bg-rose-500/10 border border-rose-500/40 px-4 py-2.5 text-xs text-rose-200 flex items-center justify-between gap-3">
+        <div class="flex items-center gap-2">
+          <span class="w-2 h-2 rounded-full bg-rose-400 led-rose shrink-0" aria-hidden="true"></span>
+          <span id="lab1-warning-text">Weights exceeded the slider range (±5) — gradients are exploding! Try lowering Learning Rate (η) or clicking Reset.</span>
+        </div>
+        <button onclick="resetLab1()" class="shrink-0 px-2.5 py-1 rounded-md bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/40 text-rose-200 font-mono text-[11px]">
+          Reset
+        </button>
+      </div>
+
+      <!-- Console Controls Grid -->
+      <div id="lab1-card" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 bg-console-panel border border-console-border rounded-2xl p-4 shadow-xl">
+        <!-- Input x -->
+        <div class="bg-console-surface/60 border border-console-border rounded-xl p-3 flex flex-col justify-between">
+          <div class="flex items-center justify-between mb-2">
+            <label for="slider-x" class="text-[11px] font-mono uppercase text-slate-400">Input (x)</label>
+            <span id="val-x" class="font-mono text-sm font-bold text-slate-100">2.00</span>
+          </div>
+          <input id="slider-x" type="range" min="-5" max="5" step="0.1" value="2" oninput="updateLab1FromSliders('problem')" class="studio-slider w-full" style="--thumb-color:#94a3b8; --thumb-glow:rgba(148,163,184,0.4);" />
+        </div>
+
+        <!-- Knob 1: w1 -->
+        <div class="bg-console-surface/60 border border-amber-500/30 rounded-xl p-3 flex flex-col justify-between">
+          <div class="flex items-center justify-between mb-2">
+            <label for="slider-w1" class="text-[11px] font-mono uppercase text-amber-400">Knob 1 (w₁)</label>
+            <span id="val-w1" class="font-mono text-sm font-bold text-amber-300">3.0000</span>
+          </div>
+          <input id="slider-w1" type="range" min="-5" max="5" step="0.01" value="3.0" oninput="updateLab1FromSliders('weight')" class="studio-slider w-full" style="--thumb-color:#f59e0b; --thumb-glow:rgba(245,158,11,0.5);" />
+        </div>
+
+        <!-- Knob 2: w2 -->
+        <div class="bg-console-surface/60 border border-emerald-500/30 rounded-xl p-3 flex flex-col justify-between">
+          <div class="flex items-center justify-between mb-2">
+            <label for="slider-w2" class="text-[11px] font-mono uppercase text-emerald-400">Knob 2 (w₂)</label>
+            <span id="val-w2" class="font-mono text-sm font-bold text-emerald-300">0.5000</span>
+          </div>
+          <input id="slider-w2" type="range" min="-5" max="5" step="0.01" value="0.5" oninput="updateLab1FromSliders('weight')" class="studio-slider w-full" style="--thumb-color:#10b981; --thumb-glow:rgba(16,185,129,0.5);" />
+        </div>
+
+        <!-- Target -->
+        <div class="bg-console-surface/60 border border-cyan-500/30 rounded-xl p-3 flex flex-col justify-between">
+          <div class="flex items-center justify-between mb-2">
+            <label for="slider-target" class="text-[11px] font-mono uppercase text-cyan-400">Target (t)</label>
+            <span id="val-target" class="font-mono text-sm font-bold text-cyan-300">5.00</span>
+          </div>
+          <input id="slider-target" type="range" min="-10" max="10" step="0.5" value="5" oninput="updateLab1FromSliders('problem')" class="studio-slider w-full" style="--thumb-color:#06b6d4; --thumb-glow:rgba(6,182,212,0.5);" />
+        </div>
+
+        <!-- Learning Rate -->
+        <div class="bg-console-surface/60 border border-console-border rounded-xl p-3 flex flex-col justify-between">
+          <div class="flex items-center justify-between mb-2">
+            <label for="slider-lr" class="text-[11px] font-mono uppercase text-slate-400">LR (η)</label>
+            <span id="val-lr" class="font-mono text-sm font-bold text-slate-100">0.010</span>
+          </div>
+          <input id="slider-lr" type="range" min="0.001" max="0.05" step="0.001" value="0.01" oninput="updateLab1FromSliders('lr')" class="studio-slider w-full" style="--thumb-color:#cbd5e1; --thumb-glow:rgba(203,213,225,0.4);" />
+        </div>
+      </div>
+
+      <!-- Action Bar -->
+      <div class="flex flex-wrap items-center justify-between gap-3 bg-console-panel border border-console-border rounded-xl p-3.5">
+        <div class="flex flex-wrap items-center gap-2.5">
+          <button onclick="stepGradientDescent()" class="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-sm transition-all shadow-lg shadow-emerald-500/20 flex items-center gap-2">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z"></path></svg>
+            Step Gradient Descent
+          </button>
+          <button id="btn-auto-step" onclick="toggleAutoStep()" aria-pressed="false" class="px-3.5 py-2 rounded-xl bg-console-surface hover:bg-console-border border border-console-border text-slate-200 font-semibold text-xs transition-all flex items-center gap-1.5">
+            <span id="auto-step-dot" class="w-2 h-2 rounded-full bg-slate-500" aria-hidden="true"></span>
+            <span id="auto-step-label">Auto-Step</span>
+          </button>
+          <span class="text-xs font-mono text-slate-400 pl-1">Step: <strong id="lab1-step-count" class="text-slate-100">0</strong></span>
+        </div>
+        <div class="text-xs font-mono text-slate-400">
+          Update Rule: <code class="text-emerald-300">w_new = w_old - η · (∂L/∂w)</code>
+        </div>
+      </div>
+
+      <!-- Forward & Backward Signal Displays -->
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <!-- Forward Pass -->
+        <div class="bg-console-panel border border-console-border rounded-2xl p-4 space-y-3">
+          <div class="flex items-center justify-between border-b border-console-border pb-2">
+            <h3 class="text-xs font-bold uppercase tracking-wider text-amber-400 flex items-center gap-2">
+              <span class="w-2 h-2 rounded-full bg-amber-400 led-amber" aria-hidden="true"></span>
+              Forward Pass (Cached Activations)
+            </h3>
+            <span class="text-[10px] font-mono text-slate-500">Signal Flow →</span>
+          </div>
+          <div class="space-y-2.5 font-mono text-xs">
+            <div class="flex items-center justify-between p-2.5 rounded-lg bg-console-surface/70 border border-console-border">
+              <div>
+                <div class="text-slate-400 text-[10px]">Wire a = x · w₁</div>
+                <div id="fwd-a-eq" class="text-slate-300 mt-0.5">2.00 × 3.00</div>
+              </div>
+              <div id="fwd-a-val" class="text-base font-bold text-amber-300">6.0000</div>
+            </div>
+            <div class="flex items-center justify-between p-2.5 rounded-lg bg-console-surface/70 border border-console-border">
+              <div>
+                <div class="text-slate-400 text-[10px]">Master Out y = a · w₂</div>
+                <div id="fwd-y-eq" class="text-slate-300 mt-0.5">6.00 × 0.50</div>
+              </div>
+              <div id="fwd-y-val" class="text-base font-bold text-emerald-300">3.0000</div>
+            </div>
+            <div class="flex items-center justify-between p-2.5 rounded-lg bg-rose-500/10 border border-rose-500/30">
+              <div>
+                <div class="text-rose-300 text-[10px]">Squared Error Loss L = (y - t)²</div>
+                <div id="fwd-loss-eq" class="text-rose-200/80 mt-0.5">(3.00 - 5.00)²</div>
+              </div>
+              <div id="fwd-loss-val" class="text-lg font-bold text-rose-400">4.0000</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Backward Pass -->
+        <div class="bg-console-panel border border-console-border rounded-2xl p-4 space-y-3">
+          <div class="flex items-center justify-between border-b border-console-border pb-2">
+            <h3 class="text-xs font-bold uppercase tracking-wider text-cyan-400 flex items-center gap-2">
+              <span class="w-2 h-2 rounded-full bg-cyan-400 led-cyan" aria-hidden="true"></span>
+              Backward Pass (Chain Rule Gradients)
+            </h3>
+            <span class="text-[10px] font-mono text-slate-500">← Blame Attribution</span>
+          </div>
+          <div class="space-y-2 font-mono text-xs">
+            <div class="flex items-center justify-between p-2 rounded-lg bg-console-surface/70 border border-console-border">
+              <div>
+                <div class="text-slate-400 text-[10px]">Output Blame: ∂L/∂y = 2(y - t)</div>
+                <div id="bwd-dy-eq" class="text-slate-300">2(3.00 - 5.00)</div>
+              </div>
+              <div id="bwd-dy-val" class="font-bold text-cyan-300">-4.0000</div>
+            </div>
+            <div class="flex items-center justify-between p-2 rounded-lg bg-emerald-500/10 border border-emerald-500/30">
+              <div>
+                <div class="text-emerald-300 text-[10px]">Knob 2 Gradient: ∂L/∂w₂ = (∂L/∂y) · a</div>
+                <div id="bwd-dw2-eq" class="text-emerald-200/80">(-4.00) × 6.00</div>
+              </div>
+              <div id="bwd-dw2-val" class="font-bold text-emerald-400">-24.0000</div>
+            </div>
+            <div class="flex items-center justify-between p-2 rounded-lg bg-console-surface/70 border border-console-border">
+              <div>
+                <div class="text-slate-400 text-[10px]">Wire a Blame: ∂L/∂a = (∂L/∂y) · w₂</div>
+                <div id="bwd-da-eq" class="text-slate-300">(-4.00) × 0.50</div>
+              </div>
+              <div id="bwd-da-val" class="font-bold text-cyan-300">-2.0000</div>
+            </div>
+            <div class="flex items-center justify-between p-2 rounded-lg bg-amber-500/10 border border-amber-500/30">
+              <div>
+                <div class="text-amber-300 text-[10px]">Knob 1 Gradient: ∂L/∂w₁ = (∂L/∂a) · x</div>
+                <div id="bwd-dw1-eq" class="text-amber-200/80">(-2.00) × 2.00</div>
+              </div>
+              <div id="bwd-dw1-val" class="font-bold text-amber-400">-4.0000</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Loss History Chart -->
+      <div class="bg-console-panel border border-console-border rounded-2xl p-4">
+        <div class="flex items-center justify-between mb-3">
+          <h3 class="text-xs font-bold uppercase tracking-wider text-slate-300">Loss Convergence History</h3>
+          <span id="loss-chart-range" class="text-[11px] font-mono text-slate-400">L = (y - Target)² across steps</span>
+        </div>
+        <div class="w-full h-36 bg-console-bg rounded-xl border border-console-border p-2 flex items-center justify-center relative">
+          <svg id="loss-chart-svg" class="w-full h-full overflow-visible" viewBox="0 0 600 120" preserveAspectRatio="none" role="img" aria-label="Loss convergence line chart"></svg>
+          <div id="loss-chart-empty" class="text-xs font-mono text-slate-500 absolute text-center px-4">Click "Step Gradient Descent" or "Auto-Step" to plot the loss curve</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- LAB 2: Unembedding, Softmax & Sampling Controls -->
+    <section id="content-lab2" role="tabpanel" aria-labelledby="tab-lab2" class="hidden space-y-5">
+      <div class="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h2 class="text-lg font-bold text-slate-100 flex items-center gap-2">
+            Unembedding, Softmax &amp; Sampling Controls
+            <span class="text-[11px] font-mono font-normal px-2 py-0.5 rounded bg-cyan-500/10 text-cyan-400 border border-cyan-500/30">Next-Token Selection</span>
+          </h2>
+          <p class="text-xs text-slate-400 mt-1">
+            Tune Temperature (T), Top-K, and Top-P (Nucleus) to see how raw model scores (logits) become renormalized next-token probabilities and which tail tokens get pruned.
+          </p>
+        </div>
+        <button onclick="resetLab2()" class="px-3 py-1.5 rounded-lg bg-console-surface hover:bg-console-border border border-console-border text-slate-300 text-xs font-mono transition-colors">
+          Reset Defaults
+        </button>
+      </div>
+
+      <!-- Sampling Sliders -->
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-4 bg-console-panel border border-console-border rounded-2xl p-4">
+        <div class="bg-console-surface/60 border border-amber-500/30 rounded-xl p-3.5">
+          <div class="flex items-center justify-between mb-2">
+            <label for="slider-temp" class="text-xs font-mono uppercase text-amber-400">Temperature (T)</label>
+            <span id="val-temp" class="font-mono text-sm font-bold text-amber-300">1.00</span>
+          </div>
+          <input id="slider-temp" type="range" min="0.1" max="2.5" step="0.05" value="1.0" oninput="updateLab2()" class="studio-slider w-full" style="--thumb-color:#f59e0b; --thumb-glow:rgba(245,158,11,0.5);" />
+          <p class="text-[10px] text-slate-400 mt-2">Low T sharpens (predictable); high T flattens (creative or chaotic).</p>
+        </div>
+
+        <div class="bg-console-surface/60 border border-cyan-500/30 rounded-xl p-3.5">
+          <div class="flex items-center justify-between mb-2">
+            <label for="slider-topk" class="text-xs font-mono uppercase text-cyan-400">Top-K</label>
+            <span id="val-topk" class="font-mono text-sm font-bold text-cyan-300">6</span>
+          </div>
+          <input id="slider-topk" type="range" min="1" max="8" step="1" value="6" oninput="updateLab2()" class="studio-slider w-full" style="--thumb-color:#06b6d4; --thumb-glow:rgba(6,182,212,0.5);" />
+          <p class="text-[10px] text-slate-400 mt-2">Keep only the K highest-scoring candidate tokens.</p>
+        </div>
+
+        <div class="bg-console-surface/60 border border-emerald-500/30 rounded-xl p-3.5">
+          <div class="flex items-center justify-between mb-2">
+            <label for="slider-topp" class="text-xs font-mono uppercase text-emerald-400">Top-P (Nucleus)</label>
+            <span id="val-topp" class="font-mono text-sm font-bold text-emerald-300">0.90</span>
+          </div>
+          <input id="slider-topp" type="range" min="0.1" max="1.0" step="0.05" value="0.90" oninput="updateLab2()" class="studio-slider w-full" style="--thumb-color:#10b981; --thumb-glow:rgba(16,185,129,0.5);" />
+          <p class="text-[10px] text-slate-400 mt-2">Prune tail tokens once cumulative probability reaches P, then renormalize active tokens to 100%.</p>
+        </div>
+      </div>
+
+      <!-- Interactive Live Sampler Bar -->
+      <div class="bg-console-panel border border-console-border rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div class="space-y-1.5">
+          <div class="text-[10px] font-mono uppercase tracking-wider text-slate-400">Live Completion Preview</div>
+          <div class="text-base sm:text-lg font-mono text-slate-200">
+            "The cat sat on the
+            <span id="sampled-token-slot" class="inline-block px-2.5 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 font-bold">___</span>"
+          </div>
+          <div id="sample-history" class="flex flex-wrap items-center gap-1.5 pt-1 text-[11px] font-mono text-slate-400">
+            <span class="text-slate-500">Click "Sample Next Token" to draw from the active nucleus.</span>
+          </div>
+        </div>
+        <div class="flex items-center gap-2 shrink-0">
+          <button onclick="sampleNextToken()" class="px-4 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold text-sm transition-all shadow-lg shadow-cyan-500/20 flex items-center gap-2">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg>
+            Sample Next Token
+          </button>
+        </div>
+      </div>
+
+      <!-- Horizontal Bar Chart -->
+      <div class="bg-console-panel border border-console-border rounded-2xl p-4 space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-console-border pb-2.5">
+          <div class="text-xs font-mono text-slate-300">
+            Candidate Distribution <span id="nucleus-summary" class="text-emerald-400 ml-1"></span>
+          </div>
+          <div class="flex items-center gap-3 text-[10px] font-mono">
+            <span class="flex items-center gap-1.5 text-emerald-400"><span class="w-2.5 h-2.5 rounded-sm bg-emerald-500"></span> Active Nucleus (Renormalized)</span>
+            <span class="flex items-center gap-1.5 text-slate-500"><span class="w-2.5 h-2.5 rounded-sm bg-slate-700"></span> Pruned Tail (0% chance)</span>
+          </div>
+        </div>
+        <div id="softmax-bars" class="space-y-2.5 pt-1">
+          <!-- Populated by JS -->
+        </div>
+      </div>
+    </section>
+
+    <!-- LAB 3: Architecture Reference & Strategy Explorer -->
+    <section id="content-lab3" role="tabpanel" aria-labelledby="tab-lab3" class="hidden space-y-5">
+      <div>
+        <h2 class="text-lg font-bold text-slate-100 flex items-center gap-2">
+          Architecture Reference &amp; Strategy Explorer
+          <span class="text-[11px] font-mono font-normal px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/30">Mental Models</span>
+        </h2>
+        <p class="text-xs text-slate-400 mt-1">Interactive mental models mapping how Large Language Models work onto an analog studio mixing board and everyday concepts.</p>
+      </div>
+
+      <!-- Card 1: Weights as Fixed Knobs (Inference vs Training) -->
+      <div class="bg-console-panel border border-console-border rounded-2xl p-4 space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h3 class="text-sm font-bold text-amber-400">1. Weights as Fixed Studio Console Knobs</h3>
+          <div class="flex bg-console-bg p-0.5 rounded-lg border border-console-border text-xs font-mono" role="group" aria-label="Model phase toggle">
+            <button id="btn-state-inf" aria-pressed="true" onclick="setKnobMode('inference')" class="px-3 py-1 rounded-md bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">Inference</button>
+            <button id="btn-state-trn" aria-pressed="false" onclick="setKnobMode('training')" class="px-3 py-1 rounded-md text-slate-400 hover:text-slate-200">Training</button>
+          </div>
+        </div>
+        <div id="knob-mode-display" class="p-3.5 rounded-xl bg-console-surface/60 border border-emerald-500/30 text-xs text-slate-300 leading-relaxed">
+          <strong class="text-emerald-300 font-mono">LOCKED (READ-ONLY):</strong> Every knob holds a fixed number loaded from disk (<code class="font-mono text-slate-200">.safetensors</code> / <code class="font-mono text-slate-200">.gguf</code>). Your prompt never changes the weights—multi-turn "memory" works only because the app resends the conversation history on every turn.
+        </div>
+      </div>
+
+      <!-- Card 2: Embeddings as a GPS Map -->
+      <div class="bg-console-panel border border-console-border rounded-2xl p-4 space-y-3">
+        <h3 class="text-sm font-bold text-cyan-400">2. Embeddings as a GPS Map (Coordinate Lookup)</h3>
+        <div class="bg-console-bg border border-console-border rounded-xl p-3 font-mono text-xs text-cyan-300 overflow-x-auto">
+          token_id ("king" = #4821) &nbsp;→&nbsp; [ 0.72, -0.14, 0.91, ..., 0.08 ] &nbsp;<span class="text-slate-500">// coordinates in meaning space</span>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+          <div class="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30">
+            <div class="font-mono font-bold text-emerald-400 mb-1">Coordinate Table: O(V · d)</div>
+            <p class="text-slate-300">Like storing each city's GPS latitude and longitude. Scales linearly with vocabulary size and preserves direction (e.g., <code class="font-mono">king - man + woman ≈ queen</code>).</p>
+          </div>
+          <div class="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30">
+            <div class="font-mono font-bold text-rose-400 mb-1">Pairwise Distance Chart: O(V²)</div>
+            <p class="text-slate-300">Like storing a giant mileage table between every pair of cities. Explodes quadratically for large vocabularies and loses directional relationships.</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- Card 3: KV Caching vs Re-Reading from Page 1 -->
+      <div class="bg-console-panel border border-console-border rounded-2xl p-4 space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h3 class="text-sm font-bold text-slate-100">3. KV Caching vs. Re-Reading from Page 1</h3>
+          <span id="kv-speedup-badge" class="text-[11px] font-mono px-2.5 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 font-bold">40× fewer ops</span>
+        </div>
+        <p class="text-xs text-slate-400">
+          Instead of re-reading every previous word from scratch each time it generates a new word, the model keeps saved notes (Keys &amp; Values) of earlier tokens in memory and only processes the newest token.
+        </p>
+        <div class="flex items-center gap-3 text-xs font-mono">
+          <label for="slider-kv-len" class="text-slate-400 shrink-0">Conversation Length (T):</label>
+          <input id="slider-kv-len" type="range" min="1" max="100" value="40" oninput="updateKvVisualizer()" class="studio-slider flex-1 max-w-xs" style="--thumb-color:#06b6d4; --thumb-glow:rgba(6,182,212,0.5);" />
+          <span id="val-kv-len" class="text-cyan-300 font-bold shrink-0">40 tokens</span>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs font-mono">
+          <div class="p-3 rounded-xl bg-console-surface/70 border border-console-border space-y-2">
+            <div class="flex items-center justify-between">
+              <span class="text-rose-400 font-bold">Without KV Cache: O(T²)</span>
+              <span id="kv-no-cache" class="text-base font-bold text-slate-100">1,600 ops</span>
+            </div>
+            <div class="w-full h-2 rounded-full bg-console-bg overflow-hidden">
+              <div id="kv-bar-no-cache" class="h-full bg-rose-500 transition-all duration-150" style="width: 100%"></div>
+            </div>
+            <div class="text-[10px] text-slate-400">Re-reads &amp; recomputes every prior word on each step</div>
+          </div>
+          <div class="p-3 rounded-xl bg-console-surface/70 border border-emerald-500/30 space-y-2">
+            <div class="flex items-center justify-between">
+              <span class="text-emerald-400 font-bold">With KV Cache: O(T)</span>
+              <span id="kv-with-cache" class="text-base font-bold text-emerald-300">40 ops</span>
+            </div>
+            <div class="w-full h-2 rounded-full bg-console-bg overflow-hidden">
+              <div id="kv-bar-with-cache" class="h-full bg-emerald-500 transition-all duration-150" style="width: 2.5%"></div>
+            </div>
+            <div class="text-[10px] text-slate-400">Processes only the newest token against saved notes</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Card 4: Adaptation Strategies Table -->
+      <div class="bg-console-panel border border-console-border rounded-2xl p-4 space-y-3">
+        <h3 class="text-sm font-bold text-emerald-400">4. Adaptation Strategies Comparison</h3>
+        <div class="overflow-x-auto">
+          <table class="w-full text-left text-xs border-collapse">
+            <thead>
+              <tr class="border-b border-console-border text-slate-400 font-mono uppercase text-[10px]">
+                <th class="py-2 pr-3">Strategy</th>
+                <th class="py-2 pr-3">Console Analogy</th>
+                <th class="py-2 pr-3">Strengths</th>
+                <th class="py-2">Trade-offs</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-console-border/60 text-slate-300">
+              <tr>
+                <td class="py-2.5 pr-3 font-semibold text-amber-300">Full Fine-Tuning</td>
+                <td class="py-2.5 pr-3">Re-tuning every knob</td>
+                <td class="py-2.5 pr-3">Deepest domain shift</td>
+                <td class="py-2.5">High compute; catastrophic forgetting risk</td>
+              </tr>
+              <tr>
+                <td class="py-2.5 pr-3 font-semibold text-cyan-300">LoRA (Low-Rank)</td>
+                <td class="py-2.5 pr-3">Sidecar patch (A · B)</td>
+                <td class="py-2.5 pr-3">Preserves base; hot-swappable</td>
+                <td class="py-2.5">Less capacity than full pre-training</td>
+              </tr>
+              <tr>
+                <td class="py-2.5 pr-3 font-semibold text-emerald-300">RAG</td>
+                <td class="py-2.5 pr-3">Piping live reference docs</td>
+                <td class="py-2.5 pr-3">Zero weight mutation; fresh facts</td>
+                <td class="py-2.5">Bounded by retrieval &amp; context window</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="text-[11px] text-slate-400 bg-console-bg border border-console-border rounded-lg p-2.5">
+          <strong class="text-slate-200">Model Merging:</strong> Fine-tunes from a shared base checkpoint often occupy the same loss basin, allowing linear averaging, SLERP, or TIES/DARE to combine capabilities without retraining.
+        </p>
+      </div>
+
+      <!-- Card 5: Six-Milestone History Timeline -->
+      <div class="bg-console-panel border border-console-border rounded-2xl p-4 space-y-3">
+        <h3 class="text-sm font-bold text-slate-100">5. Six-Milestone History of AI Architectures</h3>
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 text-xs">
+          <div class="p-3 rounded-xl bg-console-surface/60 border border-console-border">
+            <div class="font-mono text-amber-400 text-[10px]">1950s–1960s</div>
+            <div class="font-bold text-slate-100 mt-0.5">Perceptrons &amp; MLPs</div>
+            <div class="text-slate-400 mt-1">Earliest single-knob and multi-layer weighted sums.</div>
+          </div>
+          <div class="p-3 rounded-xl bg-console-surface/60 border border-console-border">
+            <div class="font-mono text-amber-400 text-[10px]">1986</div>
+            <div class="font-bold text-slate-100 mt-0.5">Backpropagation</div>
+            <div class="text-slate-400 mt-1">Chain-rule gradients made deep training tractable.</div>
+          </div>
+          <div class="p-3 rounded-xl bg-console-surface/60 border border-console-border">
+            <div class="font-mono text-cyan-400 text-[10px]">1989–2010s</div>
+            <div class="font-bold text-slate-100 mt-0.5">CNNs, RNNs &amp; LSTMs</div>
+            <div class="text-slate-400 mt-1">Spatial grids &amp; sequential bottleneck routing.</div>
+          </div>
+          <div class="p-3 rounded-xl bg-console-surface/60 border border-console-border">
+            <div class="font-mono text-cyan-400 text-[10px]">2013</div>
+            <div class="font-bold text-slate-100 mt-0.5">Word2Vec Embeddings</div>
+            <div class="text-slate-400 mt-1">Dense coordinate geometry encodes semantics.</div>
+          </div>
+          <div class="p-3 rounded-xl bg-console-surface/60 border border-console-border">
+            <div class="font-mono text-emerald-400 text-[10px]">2017</div>
+            <div class="font-bold text-slate-100 mt-0.5">The Transformer</div>
+            <div class="text-slate-400 mt-1">Parallel self-attention unlocked massive scale.</div>
+          </div>
+          <div class="p-3 rounded-xl bg-console-surface/60 border border-console-border">
+            <div class="font-mono text-emerald-400 text-[10px]">2020s</div>
+            <div class="font-bold text-slate-100 mt-0.5">Scaled Foundation LLMs</div>
+            <div class="text-slate-400 mt-1">Scaling laws + SFT, RLHF/DPO, GRPO alignment.</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <footer class="border-t border-console-border/70 py-4 text-center text-[11px] font-mono text-slate-500">
+    LLM Mixer · 100% client-side interactive console · No API keys or tracking
+  </footer>
+
+  <script>
+    // =========================================================================
+    // TAB NAVIGATION
+    // =========================================================================
+    function switchLab(labId) {
+      if (labId !== 'lab1') stopAutoStep();
+      ['lab1', 'lab2', 'lab3'].forEach(id => {
+        const content = document.getElementById('content-' + id);
+        const tab = document.getElementById('tab-' + id);
+        const active = id === labId;
+        content.classList.toggle('hidden', !active);
+        tab.setAttribute('aria-selected', String(active));
+        tab.className = active
+          ? 'shrink-0 flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all bg-console-surface text-amber-400 border border-amber-500/40'
+          : 'shrink-0 flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all text-slate-400 hover:text-slate-200 border border-transparent hover:bg-console-surface/60';
+      });
+    }
+
+    // =========================================================================
+    // LAB 1: 2-KNOB BACKPROPAGATION MIXING BOARD
+    // =========================================================================
+    let lab1State = { x: 2, w1: 3.0, w2: 0.5, target: 5, lr: 0.01, step: 0, lossHistory: [4.0] };
+    let autoStepTimer = null;
+
+    function computeLab1() {
+      const { x, w1, w2, target } = lab1State;
+      const a = x * w1;
+      const y = a * w2;
+      const loss = Math.pow(y - target, 2);
+      const dy = 2 * (y - target);
+      const dw2 = dy * a;
+      const da = dy * w2;
+      const dw1 = da * x;
+      return { a, y, loss, dy, dw2, da, dw1 };
+    }
+
+    function fmt(n, digits = 4) {
+      if (!Number.isFinite(n)) return 'Overflow';
+      if (Math.abs(n) >= 1e5) return n.toExponential(2);
+      return n.toFixed(digits);
+    }
+
+    function renderLab1() {
+      const m = computeLab1();
+      document.getElementById('val-x').textContent = fmt(lab1State.x, 2);
+      document.getElementById('val-w1').textContent = fmt(lab1State.w1, 4);
+      document.getElementById('val-w2').textContent = fmt(lab1State.w2, 4);
+      document.getElementById('val-target').textContent = fmt(lab1State.target, 2);
+      document.getElementById('val-lr').textContent = fmt(lab1State.lr, 3);
+      document.getElementById('lab1-step-count').textContent = lab1State.step;
+
+      document.getElementById('slider-x').value = lab1State.x;
+      document.getElementById('slider-w1').value = Math.max(-5, Math.min(5, lab1State.w1));
+      document.getElementById('slider-w2').value = Math.max(-5, Math.min(5, lab1State.w2));
+      document.getElementById('slider-target').value = lab1State.target;
+      document.getElementById('slider-lr').value = lab1State.lr;
+
+      // Divergence / out-of-range detection
+      const warningEl = document.getElementById('lab1-warning');
+      const warningText = document.getElementById('lab1-warning-text');
+      const outOfBounds = !Number.isFinite(lab1State.w1) || !Number.isFinite(lab1State.w2) || Math.abs(lab1State.w1) > 5 || Math.abs(lab1State.w2) > 5;
+      if (outOfBounds) {
+        warningEl.classList.remove('hidden');
+        warningText.textContent = (!Number.isFinite(m.loss) || Math.abs(lab1State.w1) > 50 || Math.abs(lab1State.w2) > 50)
+          ? 'Gradient explosion detected! Weights diverged far beyond the console range. Lower Learning Rate (η) and click Reset.'
+          : 'Weights moved past the slider range (±5). The math still updates live, or lower Learning Rate (η) / Reset to keep knobs in range.';
+      } else {
+        warningEl.classList.add('hidden');
+      }
+
+      document.getElementById('fwd-a-eq').textContent = `${fmt(lab1State.x, 2)} × ${fmt(lab1State.w1, 2)}`;
+      document.getElementById('fwd-a-val').textContent = fmt(m.a, 4);
+
+      document.getElementById('fwd-y-eq').textContent = `${fmt(m.a, 2)} × ${fmt(lab1State.w2, 2)}`;
+      document.getElementById('fwd-y-val').textContent = fmt(m.y, 4);
+
+      document.getElementById('fwd-loss-eq').textContent = `(${fmt(m.y, 2)} - ${fmt(lab1State.target, 2)})²`;
+      document.getElementById('fwd-loss-val').textContent = fmt(m.loss, 4);
+
+      document.getElementById('bwd-dy-eq').textContent = `2(${fmt(m.y, 2)} - ${fmt(lab1State.target, 2)})`;
+      document.getElementById('bwd-dy-val').textContent = fmt(m.dy, 4);
+
+      document.getElementById('bwd-dw2-eq').textContent = `(${fmt(m.dy, 2)}) × ${fmt(m.a, 2)}`;
+      document.getElementById('bwd-dw2-val').textContent = fmt(m.dw2, 4);
+
+      document.getElementById('bwd-da-eq').textContent = `(${fmt(m.dy, 2)}) × ${fmt(lab1State.w2, 2)}`;
+      document.getElementById('bwd-da-val').textContent = fmt(m.da, 4);
+
+      document.getElementById('bwd-dw1-eq').textContent = `(${fmt(m.da, 2)}) × ${fmt(lab1State.x, 2)}`;
+      document.getElementById('bwd-dw1-val').textContent = fmt(m.dw1, 4);
+
+      renderLossChart();
+    }
+
+    function updateLab1FromSliders(source) {
+      lab1State.x = parseFloat(document.getElementById('slider-x').value);
+      lab1State.w1 = parseFloat(document.getElementById('slider-w1').value);
+      lab1State.w2 = parseFloat(document.getElementById('slider-w2').value);
+      lab1State.target = parseFloat(document.getElementById('slider-target').value);
+      lab1State.lr = parseFloat(document.getElementById('slider-lr').value);
+
+      if (source === 'problem') {
+        stopAutoStep();
+        lab1State.step = 0;
+        lab1State.lossHistory = [computeLab1().loss];
+      } else if (source === 'weight' && lab1State.step === 0) {
+        lab1State.lossHistory = [computeLab1().loss];
+      }
+
+      renderLab1();
+    }
+
+    function stepGradientDescent() {
+      const m = computeLab1();
+      if (!Number.isFinite(m.loss) || !Number.isFinite(m.dw1) || !Number.isFinite(m.dw2)) {
+        stopAutoStep();
+        return;
+      }
+
+      lab1State.w2 = lab1State.w2 - lab1State.lr * m.dw2;
+      lab1State.w1 = lab1State.w1 - lab1State.lr * m.dw1;
+      lab1State.step += 1;
+
+      const updated = computeLab1();
+      if (Number.isFinite(updated.loss)) {
+        lab1State.lossHistory.push(updated.loss);
+        if (lab1State.lossHistory.length > 40) lab1State.lossHistory.shift();
+      }
+
+      if (!Number.isFinite(updated.loss) || updated.loss < 1e-5 || Math.abs(lab1State.w1) > 50 || Math.abs(lab1State.w2) > 50) {
+        stopAutoStep();
+      }
+
+      const card = document.getElementById('lab1-card');
+      card.classList.remove('step-flash');
+      void card.offsetWidth;
+      card.classList.add('step-flash');
+
+      renderLab1();
+    }
+
+    function toggleAutoStep() {
+      if (autoStepTimer !== null) {
+        stopAutoStep();
+      } else {
+        const btn = document.getElementById('btn-auto-step');
+        const dot = document.getElementById('auto-step-dot');
+        const label = document.getElementById('auto-step-label');
+        btn.setAttribute('aria-pressed', 'true');
+        btn.classList.add('border-emerald-500/50', 'text-emerald-300');
+        dot.className = 'w-2 h-2 rounded-full bg-emerald-400 led-emerald animate-pulse';
+        label.textContent = 'Pause';
+        stepGradientDescent();
+        autoStepTimer = setInterval(stepGradientDescent, 220);
+      }
+    }
+
+    function stopAutoStep() {
+      if (autoStepTimer !== null) {
+        clearInterval(autoStepTimer);
+        autoStepTimer = null;
+      }
+      const btn = document.getElementById('btn-auto-step');
+      const dot = document.getElementById('auto-step-dot');
+      const label = document.getElementById('auto-step-label');
+      if (btn) {
+        btn.setAttribute('aria-pressed', 'false');
+        btn.classList.remove('border-emerald-500/50', 'text-emerald-300');
+        dot.className = 'w-2 h-2 rounded-full bg-slate-500';
+        label.textContent = 'Auto-Step';
+      }
+    }
+
+    function resetLab1() {
+      stopAutoStep();
+      lab1State = { x: 2, w1: 3.0, w2: 0.5, target: 5, lr: 0.01, step: 0, lossHistory: [4.0] };
+      renderLab1();
+    }
+
+    function renderLossChart() {
+      const svg = document.getElementById('loss-chart-svg');
+      const empty = document.getElementById('loss-chart-empty');
+      const rangeLabel = document.getElementById('loss-chart-range');
+      const hist = lab1State.lossHistory.filter(Number.isFinite);
+
+      if (hist.length <= 1) {
+        svg.innerHTML = '';
+        empty.classList.remove('hidden');
+        rangeLabel.textContent = 'L = (y - Target)² across steps';
+        return;
+      }
+      empty.classList.add('hidden');
+
+      const w = 600, h = 110, pad = 12;
+      const maxLoss = Math.max(...hist, 0.01);
+      const latestLoss = hist[hist.length - 1];
+      rangeLabel.textContent = `Peak: ${fmt(maxLoss, 3)} · Current: ${fmt(latestLoss, 4)}`;
+
+      const pts = hist.map((val, i) => {
+        const x = pad + (i / (hist.length - 1)) * (w - pad * 2);
+        const y = h - pad - (val / maxLoss) * (h - pad * 2);
+        return `${x},${y}`;
+      }).join(' ');
+
+      const circles = hist.map((val, i) => {
+        const x = pad + (i / (hist.length - 1)) * (w - pad * 2);
+        const y = h - pad - (val / maxLoss) * (h - pad * 2);
+        return `<circle cx="${x}" cy="${y}" r="3.5" fill="#10b981" stroke="#0b0e14" stroke-width="1.5" />`;
+      }).join('');
+
+      svg.innerHTML = `
+        <polyline fill="none" stroke="#10b981" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" points="${pts}" />
+        ${circles}
+      `;
+    }
+
+    // =========================================================================
+    // LAB 2: UNEMBEDDING, SOFTMAX & SAMPLING CONTROLS
+    // =========================================================================
+    const SAMPLE_LOGITS = [
+      { token: 'mat', logit: 4.8 },
+      { token: 'couch', logit: 3.1 },
+      { token: 'rug', logit: 2.5 },
+      { token: 'bed', logit: 1.9 },
+      { token: 'chair', logit: 1.4 },
+      { token: 'floor', logit: 0.9 },
+      { token: 'roof', logit: 0.2 },
+      { token: 'toaster', logit: -1.1 },
+    ];
+
+    let currentActiveDistribution = [];
+    let sampleHistory = [];
+
+    function updateLab2() {
+      const T = parseFloat(document.getElementById('slider-temp').value);
+      const topK = parseInt(document.getElementById('slider-topk').value, 10);
+      const topP = parseFloat(document.getElementById('slider-topp').value);
+
+      document.getElementById('val-temp').textContent = T.toFixed(2);
+      document.getElementById('val-topk').textContent = topK;
+      document.getElementById('val-topp').textContent = topP.toFixed(2);
+
+      // Softmax with Temperature
+      const scaled = SAMPLE_LOGITS.map(item => ({ ...item, scaled: item.logit / T }));
+      const maxScaled = Math.max(...scaled.map(i => i.scaled));
+      const exps = scaled.map(i => ({ ...i, exp: Math.exp(i.scaled - maxScaled) }));
+      const sumExp = exps.reduce((acc, i) => acc + i.exp, 0);
+
+      let sorted = exps
+        .map(i => ({ ...i, rawProb: i.exp / sumExp }))
+        .sort((a, b) => b.rawProb - a.rawProb);
+
+      let cumProb = 0;
+      sorted = sorted.map((item, idx) => {
+        const withinTopK = idx < topK;
+        const withinTopP = idx === 0 || cumProb < topP;
+        const active = withinTopK && withinTopP;
+        if (active) cumProb += item.rawProb;
+        return { ...item, active };
+      });
+
+      // Renormalize active nucleus so sampling probabilities sum to 100%
+      const activeSum = sorted.reduce((acc, i) => acc + (i.active ? i.rawProb : 0), 0) || 1;
+      sorted = sorted.map(item => ({
+        ...item,
+        sampleProb: item.active ? item.rawProb / activeSum : 0
+      }));
+
+      currentActiveDistribution = sorted.filter(i => i.active);
+      document.getElementById('nucleus-summary').textContent = `(${currentActiveDistribution.length} of ${sorted.length} tokens active)`;
+
+      const container = document.getElementById('softmax-bars');
+      container.innerHTML = sorted.map(item => {
+        const rawPct = (item.rawProb * 100).toFixed(1);
+        const samplePct = (item.sampleProb * 100).toFixed(1);
+        const barWidth = item.active ? Math.max(parseFloat(samplePct), 0.5) : Math.max(parseFloat(rawPct), 0.5);
+        const barColor = item.active ? 'bg-emerald-500' : 'bg-slate-700/70';
+        const textColor = item.active ? 'text-emerald-300' : 'text-slate-500 line-through';
+        const detail = item.active
+          ? `logit ${item.logit.toFixed(1)} · raw ${rawPct}% → sample ${samplePct}%`
+          : `logit ${item.logit.toFixed(1)} · raw ${rawPct}% · pruned`;
+        return `
+          <div class="flex items-center gap-3 text-xs font-mono">
+            <div class="w-20 text-right truncate ${textColor}">"${item.token}"</div>
+            <div class="flex-1 bg-console-bg h-6 rounded-md border border-console-border overflow-hidden relative">
+              <div class="h-full ${barColor} transition-all duration-200" style="width: ${barWidth}%"></div>
+              <span class="absolute right-2 top-1/2 -translate-y-1/2 text-[10px] ${item.active ? 'text-slate-100' : 'text-slate-500'}">
+                ${detail}
+              </span>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function sampleNextToken() {
+      if (!currentActiveDistribution.length) return;
+      const r = Math.random();
+      let acc = 0;
+      let chosen = currentActiveDistribution[currentActiveDistribution.length - 1];
+      for (const item of currentActiveDistribution) {
+        acc += item.sampleProb;
+        if (r <= acc) {
+          chosen = item;
+          break;
+        }
+      }
+
+      const slot = document.getElementById('sampled-token-slot');
+      slot.textContent = chosen.token;
+      slot.classList.remove('token-pop');
+      void slot.offsetWidth;
+      slot.classList.add('token-pop');
+
+      sampleHistory.unshift(chosen.token);
+      if (sampleHistory.length > 8) sampleHistory.pop();
+
+      const histEl = document.getElementById('sample-history');
+      histEl.innerHTML = `<span class="text-slate-500">Recent rolls:</span>` +
+        sampleHistory.map((tok, idx) =>
+          `<span class="px-2 py-0.5 rounded bg-console-surface border ${idx === 0 ? 'border-cyan-500/50 text-cyan-300' : 'border-console-border text-slate-400'}">${tok}</span>`
+        ).join('');
+    }
+
+    function resetLab2() {
+      document.getElementById('slider-temp').value = 1.0;
+      document.getElementById('slider-topk').value = 6;
+      document.getElementById('slider-topp').value = 0.90;
+      sampleHistory = [];
+      document.getElementById('sampled-token-slot').textContent = '___';
+      document.getElementById('sample-history').innerHTML = '<span class="text-slate-500">Click "Sample Next Token" to draw from the active nucleus.</span>';
+      updateLab2();
+    }
+
+    // =========================================================================
+    // LAB 3: INTERACTIVE REFERENCE HELPERS
+    // =========================================================================
+    function setKnobMode(mode) {
+      const infBtn = document.getElementById('btn-state-inf');
+      const trnBtn = document.getElementById('btn-state-trn');
+      const box = document.getElementById('knob-mode-display');
+
+      if (mode === 'inference') {
+        infBtn.setAttribute('aria-pressed', 'true');
+        trnBtn.setAttribute('aria-pressed', 'false');
+        infBtn.className = 'px-3 py-1 rounded-md bg-emerald-500/20 text-emerald-300 border border-emerald-500/40';
+        trnBtn.className = 'px-3 py-1 rounded-md text-slate-400 hover:text-slate-200';
+        box.className = 'p-3.5 rounded-xl bg-console-surface/60 border border-emerald-500/30 text-xs text-slate-300 leading-relaxed';
+        box.innerHTML = `<strong class="text-emerald-300 font-mono">LOCKED (READ-ONLY):</strong> Every knob holds a fixed number loaded from disk (<code class="font-mono text-slate-200">.safetensors</code> / <code class="font-mono text-slate-200">.gguf</code>). Your prompt never changes the weights—multi-turn "memory" works only because the app resends the conversation history on every turn.`;
+      } else {
+        infBtn.setAttribute('aria-pressed', 'false');
+        trnBtn.setAttribute('aria-pressed', 'true');
+        trnBtn.className = 'px-3 py-1 rounded-md bg-amber-500/20 text-amber-300 border border-amber-500/40';
+        infBtn.className = 'px-3 py-1 rounded-md text-slate-400 hover:text-slate-200';
+        box.className = 'p-3.5 rounded-xl bg-console-surface/60 border border-amber-500/30 text-xs text-slate-300 leading-relaxed';
+        box.innerHTML = `<strong class="text-amber-300 font-mono">UNLOCKED (BACKPROP UPDATE):</strong> During training, memory caches intermediate activations so backpropagation can compute exact gradients (∂L/∂w) and nudge every knob via Gradient Descent: <code class="font-mono text-amber-200">w_new = w_old - η · gradient</code>.`;
+      }
+    }
+
+    function updateKvVisualizer() {
+      const T = parseInt(document.getElementById('slider-kv-len').value, 10);
+      const noCache = T * T;
+      const withCache = T;
+      const pct = Math.max((withCache / noCache) * 100, 1.5);
+
+      document.getElementById('val-kv-len').textContent = `${T} ${T === 1 ? 'token' : 'tokens'}`;
+      document.getElementById('kv-no-cache').textContent = `${noCache.toLocaleString()} ops`;
+      document.getElementById('kv-with-cache').textContent = `${withCache.toLocaleString()} ops`;
+      document.getElementById('kv-speedup-badge').textContent = `${T}× fewer ops`;
+      document.getElementById('kv-bar-with-cache').style.width = `${pct}%`;
+    }
+
+    // Initialize on Load
+    window.addEventListener('load', () => {
+      renderLab1();
+      updateLab2();
+      updateKvVisualizer();
+    });
+  </script>
+</body>
+</html>
