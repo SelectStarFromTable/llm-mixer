@@ -2,7 +2,9 @@
 
 An interactive, 100% client-side **Analog Mixing Board Console** for building intuition around how Large Language Models work.
 
-Zero build steps, zero API keys, and zero external tracking—just open `index.html` or host directly on GitHub Pages.
+**Live Demo:** [https://selectstarfromtable.github.io/llm-mixer/](https://selectstarfromtable.github.io/llm-mixer/)
+
+Zero build steps, zero API keys, and zero external tracking—just open `index.html` or use the live GitHub Pages site above.
 
 ## Interactive Labs
 
